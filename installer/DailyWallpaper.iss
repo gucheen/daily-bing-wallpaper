@@ -1,6 +1,6 @@
-; Built by scripts/build.py --installer using Inno Setup 6.7.3 or later.
-#if Ver < EncodeVer(6, 7, 3)
-  #error Inno Setup 6.7.3 or later is required
+; Built by scripts/build.py --installer using Inno Setup 7.1.1 or later.
+#if Ver < EncodeVer(7, 1, 1)
+  #error Inno Setup 7.1.1 or later is required
 #endif
 #ifndef AppId
   #define AppId "6408BD85-DA87-45D5-B05F-B11BACDF8B65"
@@ -36,7 +36,7 @@ CloseApplicationsFilter=DailyWallpaper.exe
 RestartApplications=no
 
 [Languages]
-Name: "zhcn"; MessagesFile: "ChineseSimplified.isl"
+Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "startup"; Description: "登录时自动启动每日壁纸"

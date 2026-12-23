@@ -4,9 +4,12 @@ if (-not $Iscc) {
     $Iscc = $env:ISCC
 }
 if (-not $Iscc) {
-    $Iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
-        Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    $Iscc = @(
+        (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
+        "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+        "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 }
 if (-not $Iscc -or -not (Test-Path -LiteralPath $Iscc)) { throw 'Inno Setup compiler not found; use -Iscc PATH' }
 $projectRoot = Split-Path $PSScriptRoot -Parent

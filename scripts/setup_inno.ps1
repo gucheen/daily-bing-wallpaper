@@ -1,11 +1,11 @@
 param([Parameter(Mandatory)][string]$Destination)
 $ErrorActionPreference = 'Stop'
-$version = '6.7.3'
-$expectedHash = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+$version = '7.1.1'
+$expectedHash = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
 $destinationPath = [IO.Path]::GetFullPath($Destination)
-$download = Join-Path ([IO.Path]::GetTempPath()) "daily-wallpaper-innosetup-$version.exe"
+$download = Join-Path ([IO.Path]::GetTempPath()) "daily-wallpaper-innosetup-$version-x64.exe"
 
-Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-$version.exe" -OutFile $download
+Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-$version-x64.exe" -OutFile $download
 if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $expectedHash) {
     throw 'Inno Setup download checksum mismatch'
 }
@@ -20,18 +20,8 @@ $engine = Join-Path $destinationPath 'ISCmplr.dll'
 if (-not (Test-Path -LiteralPath $compiler) -or -not (Test-Path -LiteralPath $engine)) {
     throw "Inno Setup compiler missing in $destinationPath"
 }
-# ISCC.exe and ISCmplr.dll report 0.0.0.0 in their Windows file metadata.
-# Query the actual compiler engine with a minimal preprocessor-only build.
-@'
-#if Ver != EncodeVer(6, 7, 3)
-  #error Expected Inno Setup 6.7.3
-#endif
-[Setup]
-AppName=Compiler version check
-AppVersion=1.0
-CreateAppDir=no
-Uninstallable=no
-Output=no
-'@ | & $compiler /Q -
-if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compiler version verification failed' }
+$actualVersion = (& $compiler --version | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $actualVersion -ne $version) {
+    throw "Inno Setup compiler version verification failed (got '$actualVersion', expected '$version')"
+}
 Write-Output "Installed Inno Setup $version at $compiler"

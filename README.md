@@ -23,7 +23,7 @@
 
 ## 构建
 
-需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 和 Python 3。构建安装包还需 Windows 和 [Inno Setup 6.7.3+](https://jrsoftware.org/isdl.php)。
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 和 Python 3。构建安装包还需 Windows 和 [Inno Setup 7.1.1+](https://jrsoftware.org/isdl.php)。
 
 | 版本 | 命令 | 输出 |
 | --- | --- | --- |
@@ -49,4 +49,4 @@ python scripts/update_installer_runtime.py
 
 ## 致谢
 
-壁纸直接获取自必应官方每日壁纸接口（`www.bing.com/HPImageArchive.aspx`，`en-WW` 全球版 4K UHD），版权归原作者及相关权利方所有，仅供个人桌面使用。安装向导采用 [Inno Setup 社区中文翻译](https://github.com/jrsoftware/issrc/blob/is-6_7_3/Files/Languages/Unofficial/ChineseSimplified.isl)。
+壁纸直接获取自必应官方每日壁纸接口（`www.bing.com/HPImageArchive.aspx`，`en-WW` 全球版 4K UHD），版权归原作者及相关权利方所有，仅供个人桌面使用。安装向导采用 Inno Setup 7 内置官方简体中文翻译。
