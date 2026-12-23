@@ -49,4 +49,4 @@ python scripts/update_installer_runtime.py
 
 ## 致谢
 
-壁纸来自 [Bing Wallpaper API](https://bing.wdbyte.com/today)，版权归原作者及相关权利方所有，仅供个人桌面使用。安装向导采用 [Inno Setup 社区中文翻译](https://github.com/jrsoftware/issrc/blob/is-6_7_3/Files/Languages/Unofficial/ChineseSimplified.isl)。
+壁纸直接获取自必应官方每日壁纸接口（`www.bing.com/HPImageArchive.aspx`，`en-US` 国际版 4K UHD），版权归原作者及相关权利方所有，仅供个人桌面使用。安装向导采用 [Inno Setup 社区中文翻译](https://github.com/jrsoftware/issrc/blob/is-6_7_3/Files/Languages/Unofficial/ChineseSimplified.isl)。

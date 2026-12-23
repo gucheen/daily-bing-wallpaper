@@ -71,9 +71,79 @@ public sealed class WallpaperStore(string directory, IImageRenderer renderer, Ht
 {
     public const int MaxCachedWallpapers = 30;
     public const long MaxCacheBytes = 200L * 1024 * 1024;
+    public static readonly Uri BingOrigin = new("https://www.bing.com");
+    public static readonly Uri BingArchiveUri = new(
+        "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&uhd=1&uhdwidth=3840&uhdheight=2160&mkt=en-US");
+    public static readonly TimeZoneInfo BingMarketTimeZone = ResolveBingTimeZone();
+
+    private static TimeZoneInfo ResolveBingTimeZone()
+    {
+        if (TimeZoneInfo.TryFindSystemTimeZoneById("America/Los_Angeles", out var iana)) return iana;
+        if (TimeZoneInfo.TryFindSystemTimeZoneById("Pacific Standard Time", out var windows)) return windows;
+        return TimeZoneInfo.CreateCustomTimeZone("BingMarket", TimeSpan.FromHours(-8), "BingMarket", "BingMarket");
+    }
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     public string DirectoryPath => directory;
     private string Manifest => Path.Combine(directory, "current.json");
+
+    private sealed record BingArchiveResponse(
+        [property: JsonPropertyName("images")] BingArchiveImage[]? Images);
+
+    private sealed record BingArchiveImage(
+        [property: JsonPropertyName("enddate")] string? EndDate,
+        [property: JsonPropertyName("url")] string? Url,
+        [property: JsonPropertyName("urlbase")] string? UrlBase,
+        [property: JsonPropertyName("copyright")] string? Copyright,
+        [property: JsonPropertyName("title")] string? Title);
+
+    public static Wallpaper ParseBingArchive(byte[] payload)
+    {
+        var archive = JsonSerializer.Deserialize<BingArchiveResponse>(payload);
+        var image = archive?.Images?.FirstOrDefault() ?? throw new InvalidDataException("壁纸信息为空");
+        string rawPath;
+        if (!string.IsNullOrWhiteSpace(image.Url))
+        {
+            var trimmed = image.Url.Trim();
+            var amp = trimmed.IndexOf('&');
+            rawPath = amp >= 0 ? trimmed[..amp] : trimmed;
+        }
+        else if (!string.IsNullOrWhiteSpace(image.UrlBase))
+        {
+            rawPath = image.UrlBase.Trim() + "_UHD.jpg";
+        }
+        else
+        {
+            throw new InvalidDataException("壁纸地址为空");
+        }
+        Uri? uri = rawPath.StartsWith('/')
+            ? (Uri.TryCreate(BingOrigin, rawPath, out var relative) ? relative : null)
+            : (Uri.TryCreate(rawPath, UriKind.Absolute, out var absolute) ? absolute : null);
+        if (uri is null || !uri.IsAbsoluteUri || !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrEmpty(uri.Host))
+            throw new InvalidDataException("壁纸地址必须使用 HTTPS");
+        if (!DateOnly.TryParseExact(image.EndDate?.Trim(), "yyyyMMdd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var published))
+            throw new InvalidDataException("壁纸日期无效");
+        var fileName = ExtractFileName(uri);
+        var description = !string.IsNullOrWhiteSpace(image.Copyright)
+            ? image.Copyright.Trim()
+            : image.Title?.Trim() ?? string.Empty;
+        return new Wallpaper(fileName, uri, published.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            "us", description);
+    }
+
+    private static string ExtractFileName(Uri uri)
+    {
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = pair.IndexOf('=');
+            if (equals <= 0) continue;
+            if (!pair[..equals].Equals("id", StringComparison.OrdinalIgnoreCase)) continue;
+            var value = Uri.UnescapeDataString(pair[(equals + 1)..]).Trim();
+            if (!string.IsNullOrEmpty(value)) return value;
+        }
+        return Path.GetFileName(uri.AbsolutePath);
+    }
 
     public CachedWallpaper? Load()
     {
@@ -99,16 +169,11 @@ public sealed class WallpaperStore(string directory, IImageRenderer renderer, Ht
 
     public async Task<CachedWallpaper> FetchAsync(DateTimeOffset now, CancellationToken cancellation)
     {
-        var date = now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var metadata = await DownloadAsync(new Uri($"https://bing.wdbyte.com/today?date={date}"), cancellation);
-        var wallpaper = JsonSerializer.Deserialize<Wallpaper>(metadata) ?? throw new InvalidDataException("壁纸信息为空");
-        if (wallpaper.Url is null || !wallpaper.Url.IsAbsoluteUri || wallpaper.Url.Scheme != "https")
-            throw new InvalidDataException("壁纸地址必须使用 HTTPS");
-        if (!DateOnly.TryParseExact(wallpaper.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var published))
-            throw new InvalidDataException("壁纸日期无效");
-        var today = DateOnly.FromDateTime(now.LocalDateTime);
-        // Bing 可能提前上线图片，允许服务端日期晚于本地今天。
+        var metadata = await DownloadAsync(BingArchiveUri, cancellation);
+        var wallpaper = ParseBingArchive(metadata);
+        var published = DateOnly.ParseExact(wallpaper.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, BingMarketTimeZone).DateTime);
+        // Bing 可能提前上线图片，允许服务端日期晚于市场当天。
         if (published < today)
             throw new WallpaperNotUpdatedException($"服务端尚未提供今日壁纸：{wallpaper.Date}");
         var current = Load();
@@ -117,7 +182,9 @@ public sealed class WallpaperStore(string directory, IImageRenderer renderer, Ht
         {
             if (published < previous)
                 throw new WallpaperNotUpdatedException("服务端壁纸日期早于本地缓存");
-            if (published == previous) return current;
+            if (published == previous &&
+                string.Equals(current.Wallpaper.Region, wallpaper.Region, StringComparison.OrdinalIgnoreCase))
+                return current;
         }
         var original = await DownloadAsync(wallpaper.Url, cancellation);
         if (current is not null)
@@ -145,7 +212,8 @@ public sealed class WallpaperStore(string directory, IImageRenderer renderer, Ht
         cancellation.ThrowIfCancellationRequested();
         Directory.CreateDirectory(directory);
         var id = Guid.NewGuid().ToString("N");
-        var extension = wallpaper.Url.AbsolutePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? ".png" : ".jpg";
+        var extension = (wallpaper.Url.AbsolutePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+            wallpaper.FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ? ".png" : ".jpg";
         var cached = new CachedWallpaper(wallpaper, id + "-original" + extension, id + "-dark.jpg", now);
         try
         {

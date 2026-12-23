@@ -34,7 +34,7 @@ try
     using var client = new HttpClient(handler);
     var renderer = new FakeRenderer();
     var store = new WallpaperStore(directory, renderer, client);
-    var wallpaper = new Wallpaper("../../outside.png", new Uri("https://example.com/image.png"), "2026-09-21", "cn", "Test");
+    var wallpaper = new Wallpaper("../../outside.png", new Uri("https://example.com/image.png"), "2026-09-21", "us", "Test");
     var original = Encoding.UTF8.GetBytes("valid image");
     var cached = store.Prepare(wallpaper, original, At(21, 9));
     Assert(File.ReadAllBytes(cached.ImagePath(directory, false)).SequenceEqual(original), "Original byte preservation");
@@ -52,39 +52,66 @@ try
         catch (OperationCanceledException) { }
     }
     Assert(store.Load() == cached, "Cancellation preserves cache");
-    handler.Metadata = JsonSerializer.SerializeToUtf8Bytes(wallpaper);
-    handler.Image = original;
-    async Task ExpectPending(Wallpaper candidate)
+    var parsedUrl = WallpaperStore.ParseBingArchive(Encoding.UTF8.GetBytes(
+        """{"images":[{"enddate":"20260921","url":"/th?id=OHR.Sample_UHD.jpg&rf=LaDigue_UHD.jpg&pid=hp&w=3840&h=2160&rs=1&c=4","copyright":"Sample Desc (© Author)"}]}"""));
+    Assert(parsedUrl.Url.AbsoluteUri == "https://www.bing.com/th?id=OHR.Sample_UHD.jpg", "Bing URL truncation");
+    Assert(parsedUrl.FileName == "OHR.Sample_UHD.jpg" && parsedUrl.Date == "2026-09-21" &&
+           parsedUrl.Region == "us" && parsedUrl.Description == "Sample Desc (© Author)", "Bing metadata mapping");
+    var parsedFallback = WallpaperStore.ParseBingArchive(Encoding.UTF8.GetBytes(
+        """{"images":[{"enddate":"20260922","urlbase":"/th?id=OHR.BaseOnly","title":"Fallback Title"}]}"""));
+    Assert(parsedFallback.Url.AbsoluteUri == "https://www.bing.com/th?id=OHR.BaseOnly_UHD.jpg", "Bing urlbase fallback");
+    Assert(parsedFallback.FileName == "OHR.BaseOnly_UHD.jpg" && parsedFallback.Description == "Fallback Title", "Bing title fallback");
+    foreach (var badPayload in new[]
     {
-        handler.Metadata = JsonSerializer.SerializeToUtf8Bytes(candidate);
-        try { await store.FetchAsync(At(22,9), CancellationToken.None); throw new Exception("Unchanged wallpaper accepted"); }
+        """{"images":[]}""",
+        """{"images":[{"enddate":"20260921"}]}""",
+        """{"images":[{"enddate":"20260921","url":"http://www.bing.com/th?id=insecure.jpg"}]}"""
+    })
+    {
+        try { WallpaperStore.ParseBingArchive(Encoding.UTF8.GetBytes(badPayload)); throw new Exception("Invalid Bing metadata accepted"); }
+        catch (InvalidDataException) { }
+    }
+
+    static byte[] BingPayload(string enddate, string url = "/th?id=OHR.Test_UHD.png&rf=LaDigue_UHD.jpg&pid=hp&w=3840&h=2160",
+        string copyright = "Test") => JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        images = new[] { new { enddate, url, copyright } }
+    });
+
+    handler.Metadata = BingPayload("20260921");
+    handler.Image = original;
+    // 2026-09-22 18:00 +08:00 corresponds to 2026-09-22 03:00 PDT in America/Los_Angeles.
+    var marketDay22 = At(22, 18);
+    var marketDay23 = At(23, 18);
+    async Task ExpectPending(byte[] payload)
+    {
+        handler.Metadata = payload;
+        try { await store.FetchAsync(marketDay22, CancellationToken.None); throw new Exception("Unchanged wallpaper accepted"); }
         catch (WallpaperNotUpdatedException) { }
         Assert(store.Load() == cached, "Pending update preserves cache and refresh timestamp");
         Assert(Directory.GetFiles(directory).Length == 3, "Pending update must not create image files");
     }
-    await ExpectPending(wallpaper);
+    await ExpectPending(BingPayload("20260921"));
     Assert(handler.Count == 1, "Stale date must skip image download");
-    foreach (var invalidDate in new[] { "invalid", "2026-02-30", "" })
+    foreach (var invalidDate in new[] { "invalid", "20260230", "" })
     {
         var count = handler.Count;
-        handler.Metadata = JsonSerializer.SerializeToUtf8Bytes(wallpaper with { Date = invalidDate });
-        try { await store.FetchAsync(At(22,9), CancellationToken.None); throw new Exception("Invalid date accepted"); }
+        handler.Metadata = BingPayload(invalidDate);
+        try { await store.FetchAsync(marketDay22, CancellationToken.None); throw new Exception("Invalid date accepted"); }
         catch (InvalidDataException) { }
         Assert(handler.Count == count + 1 && store.Load() == cached, "Invalid date skips image and preserves cache");
     }
-    var next = wallpaper with { Date = "2026-09-22", Url = new Uri("https://example.com/renamed.png") };
-    await ExpectPending(next);
+    await ExpectPending(BingPayload("20260922", "/th?id=OHR.Renamed_UHD.png&rf=LaDigue_UHD.jpg"));
     // A new URL is not proof of new image content; an unchanged URL may serve a new image.
-    next = next with { Url = wallpaper.Url };
-    handler.Metadata = JsonSerializer.SerializeToUtf8Bytes(next);
+    handler.Metadata = BingPayload("20260922");
     handler.Image = Encoding.UTF8.GetBytes("new image content");
     var beforeFetch = handler.Count;
-    var fetched = await store.FetchAsync(At(22,9), CancellationToken.None);
+    var fetched = await store.FetchAsync(marketDay22, CancellationToken.None);
     Assert(handler.Count == beforeFetch + 2 && store.Load() == fetched && fetched != cached, "New date and image accepted even with same URL");
     beforeFetch = handler.Count;
-    var repeated = await store.FetchAsync(At(22,10), CancellationToken.None);
+    var repeated = await store.FetchAsync(At(22, 19), CancellationToken.None);
     Assert(handler.Count == beforeFetch + 1 && repeated == fetched, "Same date skips image download and preserves refresh timestamp");
-    handler.Metadata = JsonSerializer.SerializeToUtf8Bytes(next with { Date = "2026-09-24" });
+    handler.Metadata = BingPayload("20260924");
     handler.Image = Encoding.UTF8.GetBytes("early release image content");
     beforeFetch = handler.Count;
     fetched = await store.FetchAsync(At(23,22), CancellationToken.None);
@@ -94,13 +121,13 @@ try
     beforeFetch = handler.Count;
     repeated = await store.FetchAsync(At(23,23), CancellationToken.None);
     Assert(handler.Count == beforeFetch + 1 && repeated == fetched, "Repeated future date skips image download");
-    handler.Metadata = JsonSerializer.SerializeToUtf8Bytes(next with { Date = "2026-09-23" });
+    handler.Metadata = BingPayload("20260923");
     beforeFetch = handler.Count;
     try { await store.FetchAsync(At(23,23), CancellationToken.None); throw new Exception("Date rollback accepted"); }
     catch (WallpaperNotUpdatedException) { }
     Assert(handler.Count == beforeFetch + 1 && store.Load() == fetched, "Earlier server date preserves early release cache");
     handler.Fail = true;
-    try { await store.FetchAsync(At(23,9), CancellationToken.None); throw new Exception("HTTP error accepted"); }
+    try { await store.FetchAsync(marketDay23, CancellationToken.None); throw new Exception("HTTP error accepted"); }
     catch (HttpRequestException) { }
     Assert(store.Load() == fetched, "HTTP failure preserves cache");
     File.Delete(fetched.ImagePath(directory, true));
@@ -109,7 +136,7 @@ try
     Assert(store.Load() is null, "Corrupt manifest rejects cache");
     File.WriteAllText(Path.Combine(directory,"current.json"), JsonSerializer.Serialize(cached with { OriginalName = "../outside.jpg" }));
     Assert(store.Load() is null, "Manifest traversal rejected");
-    Console.WriteLine("PASS: scheduling, time zones, tone mapping, cache, date validation, duplicate images, original preservation, cancellation, HTTP failures, path validation");
+    Console.WriteLine("PASS: scheduling, time zones, tone mapping, cache, bing archive parsing, date validation, duplicate images, original preservation, cancellation, HTTP failures, path validation");
 }
 finally { Directory.Delete(directory, true); }
 
@@ -131,6 +158,6 @@ sealed class FakeHttp : HttpMessageHandler
     {
         Count++;
         return Task.FromResult(new HttpResponseMessage(Fail ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
-        { Content = new ByteArrayContent(request.RequestUri!.Host == "bing.wdbyte.com" ? Metadata : Image) });
+        { Content = new ByteArrayContent(request.RequestUri == WallpaperStore.BingArchiveUri ? Metadata : Image) });
     }
 }
