@@ -34,7 +34,7 @@ try
     using var client = new HttpClient(handler);
     var renderer = new FakeRenderer();
     var store = new WallpaperStore(directory, renderer, client);
-    var wallpaper = new Wallpaper("../../outside.png", new Uri("https://example.com/image.png"), "2026-09-21", "us", "Test");
+    var wallpaper = new Wallpaper("../../outside.png", new Uri("https://example.com/image.png"), "2026-09-21", "global", "Test");
     var original = Encoding.UTF8.GetBytes("valid image");
     var cached = store.Prepare(wallpaper, original, At(21, 9));
     Assert(File.ReadAllBytes(cached.ImagePath(directory, false)).SequenceEqual(original), "Original byte preservation");
@@ -56,7 +56,7 @@ try
         """{"images":[{"enddate":"20260921","url":"/th?id=OHR.Sample_UHD.jpg&rf=LaDigue_UHD.jpg&pid=hp&w=3840&h=2160&rs=1&c=4","copyright":"Sample Desc (© Author)"}]}"""));
     Assert(parsedUrl.Url.AbsoluteUri == "https://www.bing.com/th?id=OHR.Sample_UHD.jpg", "Bing URL truncation");
     Assert(parsedUrl.FileName == "OHR.Sample_UHD.jpg" && parsedUrl.Date == "2026-09-21" &&
-           parsedUrl.Region == "us" && parsedUrl.Description == "Sample Desc (© Author)", "Bing metadata mapping");
+           parsedUrl.Region == "global" && parsedUrl.Description == "Sample Desc (© Author)", "Bing metadata mapping");
     var parsedFallback = WallpaperStore.ParseBingArchive(Encoding.UTF8.GetBytes(
         """{"images":[{"enddate":"20260922","urlbase":"/th?id=OHR.BaseOnly","title":"Fallback Title"}]}"""));
     Assert(parsedFallback.Url.AbsoluteUri == "https://www.bing.com/th?id=OHR.BaseOnly_UHD.jpg", "Bing urlbase fallback");

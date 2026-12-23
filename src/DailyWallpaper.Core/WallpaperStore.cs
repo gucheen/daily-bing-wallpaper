@@ -73,7 +73,7 @@ public sealed class WallpaperStore(string directory, IImageRenderer renderer, Ht
     public const long MaxCacheBytes = 200L * 1024 * 1024;
     public static readonly Uri BingOrigin = new("https://www.bing.com");
     public static readonly Uri BingArchiveUri = new(
-        "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&uhd=1&uhdwidth=3840&uhdheight=2160&mkt=en-US");
+        "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&uhd=1&uhdwidth=3840&uhdheight=2160&mkt=en-WW");
     public static readonly TimeZoneInfo BingMarketTimeZone = ResolveBingTimeZone();
 
     private static TimeZoneInfo ResolveBingTimeZone()
@@ -129,7 +129,7 @@ public sealed class WallpaperStore(string directory, IImageRenderer renderer, Ht
             ? image.Copyright.Trim()
             : image.Title?.Trim() ?? string.Empty;
         return new Wallpaper(fileName, uri, published.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            "us", description);
+            "global", description);
     }
 
     private static string ExtractFileName(Uri uri)
